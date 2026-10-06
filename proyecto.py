@@ -65,8 +65,30 @@ eventos = eventos.merge(selecciones_original[["team_id", "team_name"]], on="team
 eventos = eventos.rename(columns={'event_id':"index_evento", 'match_id':"index_partido", 'minute':"minuto_evento", 'event_type':"tipo_evento", "player_name":"nombre_jugador", "team_name": "seleccion_evento"})
 eventos = eventos[["index_evento", "minuto_evento","index_partido",  "nombre_jugador","tipo_evento",  "seleccion_evento"]]
 eventos = eventos.set_index("index_evento")
+clubs_original = pd.read_csv("data/datasetsWC26/2026squads_and_players.csv", sep=";", encoding="utf-8")
 ##########################################################
 
 # Me falta terminar este
-jugadores = jugadores_original[['player_id', 'player_name', 'team_id', 'position', 'matches_played', 'minutes_played', 'goals', 'assists', 'shots', 'yellow_cards', 'red_cards', 'saves', 'goals_conceded','average_rating']]
+jugadores = jugadores_original[['player_id','player_name', 'team_id', 'position', 'matches_played', 'minutes_played', 'goals', 'assists', 'shots', 'yellow_cards', 'red_cards', 'saves', 'goals_conceded','average_rating']]
+jugadores = jugadores.merge(clubs_original[["player_id", "club_team", "market_value_eur"]], on="player_id", how="left")
+jugadores = jugadores.merge(selecciones_original[["team_id", "team_name"]],on="team_id", how="left")
 
+jugadores = jugadores.rename(columns={
+    'player_name': "nombre_jugador",
+    "team_name": "seleccion_nacional",
+    "club_team": "club_jugador",
+    'position':"posicion", 
+    "market_value_eur":"valor_mercado",
+    'matches_played':"partidos_jugados",
+    'minutes_played':"minutos_jugados",
+    'goals':"goles", 
+    'assists':"asistencias", 
+    'shots':"tiros", 
+    'yellow_cards':"tarjetas_amarillas", 
+    'red_cards':"tarjetas_rojas", 
+    'saves':"paradas", 
+    'goals_conceded':"goles_concedidos",
+    'average_rating':"calificacion_media"
+
+})
+jugadores = jugadores.set_index("nombre_jugador")
