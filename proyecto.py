@@ -52,9 +52,9 @@ partidos = partidos.rename(columns={"match_id": "index_partido",
                                     'away_penalty_score': "penalty_visitante",
                                     "name": "arbitro_partido",
                                     "team_name_x": "seleccion_local",
-                                    "team_name_y": "selecion_visitante"})
+                                    "team_name_y": "seleccion_visitante"})
 
-partidos = partidos[["index_partido", "fecha_partido", "ronda", "estadio",  "ciudad_partido", "pais_partido", "seleccion_local", "selecion_visitante", "marcador_local", "marcador_visitante", "prorroga", "penalty_local","penalty_visitante","arbitro_partido"]]
+partidos = partidos[["index_partido", "fecha_partido", "ronda", "estadio",  "ciudad_partido", "pais_partido", "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante", "prorroga", "penalty_local","penalty_visitante","arbitro_partido"]]
 partidos = partidos.set_index("index_partido")
 
 
@@ -68,15 +68,15 @@ eventos = eventos.set_index("index_evento")
 clubs_original = pd.read_csv("data/datasetsWC26/2026squads_and_players.csv", sep=";", encoding="utf-8")
 ##########################################################
 
-# Me falta terminar este
 jugadores = jugadores_original[['player_id','player_name', 'team_id', 'position', 'matches_played', 'minutes_played', 'goals', 'assists', 'shots', 'yellow_cards', 'red_cards', 'saves', 'goals_conceded','average_rating']]
-jugadores = jugadores.merge(clubs_original[["player_id", "club_team", "market_value_eur"]], on="player_id", how="left")
+jugadores = jugadores.merge(clubs_original[["player_id", "club_team", "market_value_eur", "caps"]], on="player_id", how="left")
 jugadores = jugadores.merge(selecciones_original[["team_id", "team_name"]],on="team_id", how="left")
 
 jugadores = jugadores.rename(columns={
     'player_name': "nombre_jugador",
     "team_name": "seleccion_nacional",
     "club_team": "club_jugador",
+    "caps": "partidos_seleccion",
     'position':"posicion", 
     "market_value_eur":"valor_mercado",
     'matches_played':"partidos_jugados",
@@ -88,7 +88,89 @@ jugadores = jugadores.rename(columns={
     'red_cards':"tarjetas_rojas", 
     'saves':"paradas", 
     'goals_conceded':"goles_concedidos",
-    'average_rating':"calificacion_media"
+    'average_rating':"calificacion_media"})
 
-})
+
+jugadores = jugadores[["nombre_jugador","seleccion_nacional","club_jugador","partidos_seleccion","posicion", "valor_mercado","partidos_jugados","minutos_jugados","goles","asistencias", "tiros","tarjetas_amarillas","tarjetas_rojas", "paradas","goles_concedidos","calificacion_media"]]
 jugadores = jugadores.set_index("nombre_jugador")
+
+
+# Eventos
+if eventos.duplicated().sum() > 0 or eventos.duplicated().sum() is None: 
+    print(f"Elementos duplicados antes: {eventos.duplicated().sum()}")
+    eventos = eventos.drop_duplicates()
+    print(f"Elementos duplicados despues: {eventos.duplicated().sum()}")
+
+print()
+if eventos.isna().sum().sum() > 0:
+    print(f"Elementos nulos antes:")
+    print("-----------------------------")
+    print(eventos.isna().sum())    
+    eventos = eventos.fillna({"nombre_jugador": "Desconocido", 
+            "seleccion_evento": "Desconocido",
+            "tipo_evento": "Desconocido", 
+            "minuto_evento": 0,})
+    print(f"Elementos nulos despues:")
+    print("-----------------------------")
+    print(eventos.isna().sum())
+print()
+
+# Partidos
+if partidos.duplicated().sum() > 0 or partidos.duplicated().sum() is None: 
+    print(f"Elementos duplicados antes: {partidos.duplicated().sum()}")
+    partidos = partidos.drop_duplicates()
+    print(f"Elementos duplicados despues: {partidos.duplicated().sum()}")
+print()
+if partidos.isna().sum().sum() > 0:
+    print(f"Elementos nulos antes:")
+    print("-----------------------------")
+    print(partidos.isna().sum())    
+    partidos = partidos.fillna({ 
+            "fecha_partido":"Desconocido",
+            "ronda":"Desconocido",
+            "estadio":"Desconocido",
+            "ciudad_partido":"Desconocido",
+            "pais_partido":"Desconocido", 
+            "marcador_local":0,
+            "marcador_visitante": 0,
+            "penalty_local":0,
+            "penalty_visitante":0,
+            "arbitro_partido":"Desconocido",
+            "seleccion_local":"Desconocido",
+            "seleccion_visitante":"Desconocido"})
+    print(f"Elementos nulos despues:")
+    print("-----------------------------")
+    print(partidos.isna().sum())
+print()
+
+
+#Jugadores 
+if jugadores.duplicated().sum() > 0 or jugadores.duplicated().sum() is None: 
+    print(f"Elementos duplicados antes: {jugadores.duplicated().sum()}")
+    jugadores = jugadores.drop_duplicates()
+    print(f"Elementos duplicados despues: {jugadores.duplicated().sum()}")
+print()
+if jugadores.isna().sum().sum() > 0:
+    print(f"Elementos nulos antes:")
+    print("-----------------------------")
+    print(jugadores.isna().sum())
+    jugadores = jugadores.fillna({"nombre_jugador":"Desconocido",
+            "seleccion_nacional":"Desconocido",
+            "club_jugador":"Desconocido",
+            "partidos_seleccion":0,
+            "posicion":"Desconocido", 
+            "valor_mercado":"Desconocido",
+            "goles":0, 
+            "asistencias":0, 
+            "tiros":0, 
+            "tarjetas_amarillas":0, 
+            "tarjetas_rojas":0, 
+            "paradas":0, 
+            "goles_concedidos":0,})
+    print(f"Elementos nulos despues:")
+    print("-----------------------------")
+    print(jugadores.isna().sum())
+print()
+
+# El criterio que he utilizado es el de rellenar los valores nulos con "Desconocido" o "0" (el "0" se pone porque se entiende que no ha pasado). 
+# Hay algunas filas que mantienen los valores nulos ya que presuponer un valor desconocido puede afectar a analisis posteriores  
