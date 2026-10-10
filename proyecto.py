@@ -29,8 +29,13 @@ selecciones_original = selecciones_original.drop_duplicates(subset=["team_id"])
 
 partidos_original = pd.read_csv("data/datasetsWC26/matches_mundial2026.csv", sep=";", encoding="utf-8")
 eventos_original = pd.read_csv("data/datasetsWC26/2026match_register.csv", sep=";", encoding="utf-8")
+eventos_original = eventos_original.drop_duplicates(subset=["event_id"])
+
 jugadores_original = pd.read_csv("data/datasetsWC26/2026player_stats.csv", sep=";", encoding="utf-8")
+jugadores_original = jugadores_original.drop_duplicates(subset=["player_id"])
+
 clubs_original = pd.read_csv("data/datasetsWC26/2026squads_and_players.csv", sep=";", encoding="utf-8")
+clubs_original = clubs_original.drop_duplicates(subset=["player_id"])
 
 stages_original = pd.read_csv("data/datasetsWC26/tournament_stages.csv", sep=",", encoding="utf-8")
 stages_original = stages_original.drop_duplicates(subset=["stage_id"])
@@ -120,12 +125,29 @@ jugadores = jugadores.set_index("nombre_jugador")
 
 ##########################################################################################################################################
 ##########################################################################################################################################
+# Deteccion de anómalos
+cols_partidos = ["marcador_local", "marcador_visitante", "penalty_local", "penalty_visitante"]
+for col in cols_partidos:
+    partidos[col] = pd.to_numeric(partidos[col], errors="coerce")
+    partidos.loc[partidos[col] < 0, col] = pd.NA
+
+
+cols_jugadores = ["partidos_seleccion", "valor_mercado", "partidos_jugados", "minutos_jugados","goles", "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas","paradas", "goles_concedidos"]
+for col in cols_jugadores:
+    jugadores[col] = pd.to_numeric(jugadores[col], errors="coerce")
+    jugadores.loc[jugadores[col] < 0, col] = pd.NA
+
+jugadores["calificacion_media"] = pd.to_numeric(jugadores["calificacion_media"], errors= "coerce")
+jugadores.loc[jugadores["calificacion_media"] > 10, "calificacion_media"] = pd.NA
+jugadores.loc[jugadores["calificacion_media"] < 0, "calificacion_media"] = pd.NA
+jugadores.loc[jugadores["minutos_jugados"] > jugadores["partidos_jugados"] * 130, "minutos_jugados"] = pd.NA
+jugadores.loc[jugadores["tarjetas_rojas"] > jugadores["partidos_jugados"], "tarjetas_rojas"] = pd.NA
 
 # Eventos
 if eventos.index.duplicated().sum() > 0: 
-    print(f"Elementos duplicados antes: {eventos.index.iduplicated().sum()}")
+    print(f"Elementos duplicados antes: {eventos.index.duplicated().sum()}")
     eventos = eventos.reset_index().drop_duplicates(subset=["index_evento"]).set_index("index_evento")
-    print(f"Elementos duplicados despues: {eventos.index    .duplicated().sum()}")
+    print(f"Elementos duplicados despues: {eventos.index.duplicated().sum()}")
 
 print()
 if eventos.isna().sum().sum() > 0:
@@ -156,8 +178,6 @@ if partidos.isna().sum().sum() > 0:
             "estadio":"Desconocido",
             "ciudad_partido":"Desconocido",
             "pais_partido":"Desconocido", 
-            "marcador_local":0,
-            "marcador_visitante": 0,
             "penalty_local":0,
             "penalty_visitante":0,
             "arbitro_partido":"Desconocido",
@@ -167,24 +187,24 @@ if partidos.isna().sum().sum() > 0:
     print("-----------------------------")
     print(partidos.isna().sum())
 print()
+partidos = partidos.astype({"marcador_local":"Int64","marcador_visitante":"Int64","penalty_local":"Int64","penalty_visitante":"Int64"})
 
 
 #Jugadores 
 if jugadores.duplicated().sum() > 0: 
     print(f"Elementos duplicados antes: {jugadores.duplicated().sum()}")
-    jugadores = jugadores.drop_duplicates()
+    jugadores = jugadores.reset_index().drop_duplicates().set_index("nombre_jugador")    
     print(f"Elementos duplicados despues: {jugadores.duplicated().sum()}")
-print()
+    print()
 if jugadores.isna().sum().sum() > 0:
     print(f"Elementos nulos antes:")
     print("-----------------------------")
     print(jugadores.isna().sum())
-    jugadores = jugadores.fillna({"nombre_jugador":"Desconocido",
+    jugadores = jugadores.fillna({
             "seleccion_nacional":"Desconocido",
             "club_jugador":"Desconocido",
             "partidos_seleccion":0,
             "posicion":"Desconocido", 
-            "valor_mercado":"Desconocido",
             "goles":0, 
             "asistencias":0, 
             "tiros":0, 
@@ -196,6 +216,7 @@ if jugadores.isna().sum().sum() > 0:
     print("-----------------------------")
     print(jugadores.isna().sum())
 print()
+jugadores["valor_mercado"] = pd.to_numeric(jugadores["valor_mercado"], errors="coerce")
 
 # El criterio que he utilizado es el de rellenar los valores nulos con "Desconocido" o "0" (el "0" se pone porque se entiende que no ha pasado). 
 # Hay algunas filas que mantienen los valores nulos ya que presuponer un valor desconocido puede afectar a analisis posteriores  
