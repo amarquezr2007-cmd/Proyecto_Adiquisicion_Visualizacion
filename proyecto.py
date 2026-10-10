@@ -163,7 +163,7 @@ if eventos.isna().sum().sum() > 0:
 print()
 
 # Partidos
-if partidos.duplicated().sum() > 0: 
+if partidos.index.duplicated().sum() > 0: 
     print(f"Elementos duplicados antes: {partidos.duplicated().sum()}")
     partidos = partidos.drop_duplicates()
     print(f"Elementos duplicados despues: {partidos.duplicated().sum()}")
@@ -191,7 +191,7 @@ partidos = partidos.astype({"marcador_local":"Int64","marcador_visitante":"Int64
 
 
 #Jugadores 
-if jugadores.duplicated().sum() > 0: 
+if jugadores.index.duplicated().sum() > 0: 
     print(f"Elementos duplicados antes: {jugadores.duplicated().sum()}")
     jugadores = jugadores.reset_index().drop_duplicates().set_index("nombre_jugador")    
     print(f"Elementos duplicados despues: {jugadores.duplicated().sum()}")
