@@ -19,23 +19,38 @@ for fichero in Path("data/datasetsWC26").glob("*.csv"):
     print()
     print(f"Duplicados: {df.duplicated().sum()}")
     print("="*100)
+##########################################################################################################################################
+##########################################################################################################################################
 
+selecciones_original = pd.read_csv("data/datasetsWC26/2026nationalteams.csv", sep=",", encoding="utf-8")
+selecciones_original = selecciones_original.dropna(subset= ["team_id"])
+selecciones_original["team_id"] = selecciones_original["team_id"].astype(int)
+selecciones_original = selecciones_original.drop_duplicates(subset=["team_id"])
 
 partidos_original = pd.read_csv("data/datasetsWC26/matches_mundial2026.csv", sep=";", encoding="utf-8")
 eventos_original = pd.read_csv("data/datasetsWC26/2026match_register.csv", sep=";", encoding="utf-8")
 jugadores_original = pd.read_csv("data/datasetsWC26/2026player_stats.csv", sep=";", encoding="utf-8")
-selecciones_original = pd.read_csv("data/datasetsWC26/2026nationalteams.csv", sep=",", encoding="utf-8")
-stages_original = pd.read_csv("data/datasetsWC26/tournament_stages.csv", sep=",", encoding="utf-8")
-venues_original = pd.read_csv("data/datasetsWC26/worldcup_venues.csv", sep=";", encoding="utf-8")
-ref_original = pd.read_csv("data/datasetsWC26/index_referees.csv", sep=";", encoding="utf-8")
+clubs_original = pd.read_csv("data/datasetsWC26/2026squads_and_players.csv", sep=";", encoding="utf-8")
 
+stages_original = pd.read_csv("data/datasetsWC26/tournament_stages.csv", sep=",", encoding="utf-8")
+stages_original = stages_original.drop_duplicates(subset=["stage_id"])
+
+venues_original = pd.read_csv("data/datasetsWC26/worldcup_venues.csv", sep=";", encoding="utf-8")
+venues_original = venues_original.drop_duplicates(subset=["venue_id"])
+
+ref_original = pd.read_csv("data/datasetsWC26/index_referees.csv", sep=";", encoding="utf-8")
+ref_original = ref_original.drop_duplicates(subset=["referee_id"])
+
+##########################################################################################################################################
+##########################################################################################################################################
 
 partidos = partidos_original[['match_id','date','stage_id','venue_id','home_team_id','away_team_id','home_score','away_score','home_penalty_score','away_penalty_score','result_type','home_xg','away_xg','referee_id']].copy()
+partidos = partidos.drop_duplicates(subset= ["match_id"])
 partidos["home_penalty_score"] = partidos["home_penalty_score"].fillna(0).astype(int)
 partidos["away_penalty_score"] = partidos["away_penalty_score"].fillna(0).astype(int)
 partidos = partidos.merge(stages_original[["stage_id", "stage_name"]], on="stage_id", how="left")
 partidos["prorroga"] = "NO"
-partidos.loc[partidos["result_type"] =="AET", "prorroga"] = "SI"
+partidos.loc[partidos["result_type"].isin(["AET","Penalties"]), "prorroga"] = "SI"
 partidos = partidos.merge(venues_original[["venue_id", "stadium_name", "city", "country"]], on="venue_id", how="left")
 partidos = partidos.merge(selecciones_original[["team_id", "team_name"]], left_on= "home_team_id", right_on="team_id",how="left")
 partidos = partidos.merge(selecciones_original[["team_id", "team_name"]], left_on= "away_team_id", right_on="team_id",how="left")
@@ -57,16 +72,24 @@ partidos = partidos.rename(columns={"match_id": "index_partido",
 partidos = partidos[["index_partido", "fecha_partido", "ronda", "estadio",  "ciudad_partido", "pais_partido", "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante", "prorroga", "penalty_local","penalty_visitante","arbitro_partido"]]
 partidos = partidos.set_index("index_partido")
 
+##########################################################################################################################################
+##########################################################################################################################################
 
-##########################################################
 eventos = eventos_original[['event_id', 'match_id', 'minute', 'event_type', 'team_id', 'player_id']].copy()
 eventos = eventos.merge(jugadores_original[["player_id", "player_name"]], on="player_id", how="left")
 eventos = eventos.merge(selecciones_original[["team_id", "team_name"]], on="team_id", how="left")
-eventos = eventos.rename(columns={'event_id':"index_evento", 'match_id':"index_partido", 'minute':"minuto_evento", 'event_type':"tipo_evento", "player_name":"nombre_jugador", "team_name": "seleccion_evento"})
+eventos = eventos.rename(columns={'event_id':"index_evento", 
+                                  'match_id':"index_partido", 
+                                  'minute':"minuto_evento", 
+                                  'event_type':"tipo_evento", 
+                                  "player_name":"nombre_jugador", 
+                                  "team_name": "seleccion_evento"})
 eventos = eventos[["index_evento", "minuto_evento","index_partido",  "nombre_jugador","tipo_evento",  "seleccion_evento"]]
 eventos = eventos.set_index("index_evento")
-clubs_original = pd.read_csv("data/datasetsWC26/2026squads_and_players.csv", sep=";", encoding="utf-8")
-##########################################################
+eventos = eventos[eventos.index>= 0]
+
+##########################################################################################################################################
+##########################################################################################################################################
 
 jugadores = jugadores_original[['player_id','player_name', 'team_id', 'position', 'matches_played', 'minutes_played', 'goals', 'assists', 'shots', 'yellow_cards', 'red_cards', 'saves', 'goals_conceded','average_rating']]
 jugadores = jugadores.merge(clubs_original[["player_id", "club_team", "market_value_eur", "caps"]], on="player_id", how="left")
@@ -92,14 +115,17 @@ jugadores = jugadores.rename(columns={
 
 
 jugadores = jugadores[["nombre_jugador","seleccion_nacional","club_jugador","partidos_seleccion","posicion", "valor_mercado","partidos_jugados","minutos_jugados","goles","asistencias", "tiros","tarjetas_amarillas","tarjetas_rojas", "paradas","goles_concedidos","calificacion_media"]]
+jugadores.loc[jugadores["calificacion_media"] == 0, "calificacion_media"] = pd.NA
 jugadores = jugadores.set_index("nombre_jugador")
 
+##########################################################################################################################################
+##########################################################################################################################################
 
 # Eventos
-if eventos.duplicated().sum() > 0 or eventos.duplicated().sum() is None: 
-    print(f"Elementos duplicados antes: {eventos.duplicated().sum()}")
-    eventos = eventos.drop_duplicates()
-    print(f"Elementos duplicados despues: {eventos.duplicated().sum()}")
+if eventos.index.duplicated().sum() > 0: 
+    print(f"Elementos duplicados antes: {eventos.index.iduplicated().sum()}")
+    eventos = eventos.reset_index().drop_duplicates(subset=["index_evento"]).set_index("index_evento")
+    print(f"Elementos duplicados despues: {eventos.index    .duplicated().sum()}")
 
 print()
 if eventos.isna().sum().sum() > 0:
@@ -108,15 +134,14 @@ if eventos.isna().sum().sum() > 0:
     print(eventos.isna().sum())    
     eventos = eventos.fillna({"nombre_jugador": "Desconocido", 
             "seleccion_evento": "Desconocido",
-            "tipo_evento": "Desconocido", 
-            "minuto_evento": 0,})
+            "tipo_evento": "Desconocido"})
     print(f"Elementos nulos despues:")
     print("-----------------------------")
     print(eventos.isna().sum())
 print()
 
 # Partidos
-if partidos.duplicated().sum() > 0 or partidos.duplicated().sum() is None: 
+if partidos.duplicated().sum() > 0: 
     print(f"Elementos duplicados antes: {partidos.duplicated().sum()}")
     partidos = partidos.drop_duplicates()
     print(f"Elementos duplicados despues: {partidos.duplicated().sum()}")
@@ -145,7 +170,7 @@ print()
 
 
 #Jugadores 
-if jugadores.duplicated().sum() > 0 or jugadores.duplicated().sum() is None: 
+if jugadores.duplicated().sum() > 0: 
     print(f"Elementos duplicados antes: {jugadores.duplicated().sum()}")
     jugadores = jugadores.drop_duplicates()
     print(f"Elementos duplicados despues: {jugadores.duplicated().sum()}")
