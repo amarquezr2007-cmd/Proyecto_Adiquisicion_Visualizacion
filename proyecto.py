@@ -140,7 +140,7 @@ for col in cols_jugadores:
 jugadores["calificacion_media"] = pd.to_numeric(jugadores["calificacion_media"], errors= "coerce")
 jugadores.loc[jugadores["calificacion_media"] > 10, "calificacion_media"] = pd.NA
 jugadores.loc[jugadores["calificacion_media"] < 0, "calificacion_media"] = pd.NA
-jugadores.loc[jugadores["minutos_jugados"] > jugadores["partidos_jugados"] * 130, "minutos_jugados"] = pd.NA
+jugadores.loc[jugadores["minutos_jugados"] > jugadores["partidos_jugados"] * 135, "minutos_jugados"] = pd.NA
 jugadores.loc[jugadores["tarjetas_rojas"] > jugadores["partidos_jugados"], "tarjetas_rojas"] = pd.NA
 
 # Eventos
@@ -218,5 +218,8 @@ if jugadores.isna().sum().sum() > 0:
 print()
 jugadores["valor_mercado"] = pd.to_numeric(jugadores["valor_mercado"], errors="coerce")
 
-# El criterio que he utilizado es el de rellenar los valores nulos con "Desconocido" o "0" (el "0" se pone porque se entiende que no ha pasado). 
-# Hay algunas filas que mantienen los valores nulos ya que presuponer un valor desconocido puede afectar a analisis posteriores  
+# Para los duplicados se eliminan por id antes de hacer los merge para que no multipliquen filas. 
+# Para los anomalos, se pasan nulo los valores negativos, las notas fuera del rango 0-10, los minutos superiores a 135 minutos
+# (he escogido este valor porque ningun partido dura mas de 135 minutos, lo normal) y mas tarjetas rojas que partidos jugados.
+# Y para nulos, los textos los establecemos como "Desconocido"; contadores como 0, ya que si no hay registro, no ocurrió; y 
+# marcadores, valor_mercado y calificaion_media se dejan nulos, ya que un nulo no equivale a 0 goles  
