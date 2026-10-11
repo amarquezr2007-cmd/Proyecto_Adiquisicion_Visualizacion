@@ -26,7 +26,8 @@ for fichero in Path("data/datasetsWC26").glob("*.csv"):
     print("="*100)
 ##########################################################################################################################################
 ##########################################################################################################################################
-# Para el paso 2
+# Para el paso 2, se crean los dataframes de los ficheros csv para poder trabajar con ellos mas facilmente.
+# Además, se eliminan nulos y duplicados en cada dataframe para evitar que en el merge de duplique filas de mas. 
 selecciones_original = pd.read_csv("data/datasetsWC26/2026nationalteams.csv", sep=",", encoding="utf-8")
 selecciones_original = selecciones_original.dropna(subset= ["team_id"])
 selecciones_original["team_id"] = selecciones_original["team_id"].astype(int)
@@ -54,13 +55,20 @@ ref_original = ref_original.drop_duplicates(subset=["referee_id"])
 ##########################################################################################################################################
 ##########################################################################################################################################
 
+# PARTIDOS
+# se realiza la limpieza correspondiente, eliminando duplicados.
 partidos = partidos_original[['match_id','date','stage_id','venue_id','home_team_id','away_team_id','home_score','away_score','home_penalty_score','away_penalty_score','result_type','home_xg','away_xg','referee_id']].copy()
 partidos = partidos.drop_duplicates(subset= ["match_id"])
+# Se rellenan los nulos con 0 
 partidos["home_penalty_score"] = partidos["home_penalty_score"].fillna(0).astype(int)
 partidos["away_penalty_score"] = partidos["away_penalty_score"].fillna(0).astype(int)
+# Se hace "merge" para identificar el nombre de la fase en la que se encuentra en equipo
 partidos = partidos.merge(stages_original[["stage_id", "stage_name"]], on="stage_id", how="left")
+# Para hacer la columna de "prorroga", se crea y se rellena con todo "NO"
 partidos["prorroga"] = "NO"
+# Luego, dependiendo de lo que haya en la columna "result_type", se rellenan todas las filas que contengan: "AET" o "Penalties" con un "SI"  
 partidos.loc[partidos["result_type"].isin(["AET","Penalties"]), "prorroga"] = "SI"
+# Se hacen los "merge" correspondientes y se renombran la columnas para que tengan el formato deseado
 partidos = partidos.merge(venues_original[["venue_id", "stadium_name", "city", "country"]], on="venue_id", how="left")
 partidos = partidos.merge(selecciones_original[["team_id", "team_name"]], left_on= "home_team_id", right_on="team_id",how="left")
 partidos = partidos.merge(selecciones_original[["team_id", "team_name"]], left_on= "away_team_id", right_on="team_id",how="left")
@@ -78,16 +86,20 @@ partidos = partidos.rename(columns={"match_id": "index_partido",
                                     "name": "arbitro_partido",
                                     "team_name_x": "seleccion_local",
                                     "team_name_y": "seleccion_visitante"})
-
+# Reordenacion de columnas 
 partidos = partidos[["index_partido", "fecha_partido", "ronda", "estadio",  "ciudad_partido", "pais_partido", "seleccion_local", "seleccion_visitante", "marcador_local", "marcador_visitante", "prorroga", "penalty_local","penalty_visitante","arbitro_partido"]]
+# Reasigna el indice al "index_partido"
 partidos = partidos.set_index("index_partido")
 
 ##########################################################################################################################################
 ##########################################################################################################################################
 
+# EVENTOS
+# Se crea el dataframe "eventos" de "eventos_original" y se hacen los "merge" correspondientes para satisfacer a lo que pide el ejercicio
 eventos = eventos_original[['event_id', 'match_id', 'minute', 'event_type', 'team_id', 'player_id']].copy()
 eventos = eventos.merge(jugadores_original[["player_id", "player_name"]], on="player_id", how="left")
 eventos = eventos.merge(selecciones_original[["team_id", "team_name"]], on="team_id", how="left")
+# Se renombran las columnas y se ordenan
 eventos = eventos.rename(columns={'event_id':"index_evento", 
                                   'match_id':"index_partido", 
                                   'minute':"minuto_evento", 
@@ -95,16 +107,19 @@ eventos = eventos.rename(columns={'event_id':"index_evento",
                                   "player_name":"nombre_jugador", 
                                   "team_name": "seleccion_evento"})
 eventos = eventos[["index_evento", "minuto_evento","index_partido",  "nombre_jugador","tipo_evento",  "seleccion_evento"]]
+# Se reasigna el indice a "index_evento" y comprueba que son mayor que 0
 eventos = eventos.set_index("index_evento")
 eventos = eventos[eventos.index>= 0]
 
 ##########################################################################################################################################
 ##########################################################################################################################################
 
+# JUGADORES
+# Se crea el dataframe "jugadores" de "jugadores_original" y se hacen los merge correspondientes
 jugadores = jugadores_original[['player_id','player_name', 'team_id', 'position', 'matches_played', 'minutes_played', 'goals', 'assists', 'shots', 'yellow_cards', 'red_cards', 'saves', 'goals_conceded','average_rating']]
 jugadores = jugadores.merge(clubs_original[["player_id", "club_team", "market_value_eur", "caps"]], on="player_id", how="left")
 jugadores = jugadores.merge(selecciones_original[["team_id", "team_name"]],on="team_id", how="left")
-
+# se renombran las columnas y se ordenan
 jugadores = jugadores.rename(columns={
     'player_name': "nombre_jugador",
     "team_name": "seleccion_nacional",
@@ -123,25 +138,30 @@ jugadores = jugadores.rename(columns={
     'goals_conceded':"goles_concedidos",
     'average_rating':"calificacion_media"})
 
-
 jugadores = jugadores[["nombre_jugador","seleccion_nacional","club_jugador","partidos_seleccion","posicion", "valor_mercado","partidos_jugados","minutos_jugados","goles","asistencias", "tiros","tarjetas_amarillas","tarjetas_rojas", "paradas","goles_concedidos","calificacion_media"]]
+# Si lo la calificación media no es coherente, se transforma en nulo
 jugadores.loc[jugadores["calificacion_media"] == 0, "calificacion_media"] = pd.NA
+# Se reasigna el indice a "nombre_jugador"
 jugadores = jugadores.set_index("nombre_jugador")
 
 ##########################################################################################################################################
 ##########################################################################################################################################
 # Deteccion de anómalos
+# Se escogen las columnas que pueden tener valores anomalos 
 cols_partidos = ["marcador_local", "marcador_visitante", "penalty_local", "penalty_visitante"]
+# Se tranforman a numericos si no lo eran y en caso de que sean menores de 0, de tranforman a nulos
 for col in cols_partidos:
     partidos[col] = pd.to_numeric(partidos[col], errors="coerce")
     partidos.loc[partidos[col] < 0, col] = pd.NA
 
-
+# Se escogen las columnas que pueden tener valores anomalos 
 cols_jugadores = ["partidos_seleccion", "valor_mercado", "partidos_jugados", "minutos_jugados","goles", "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas","paradas", "goles_concedidos"]
+# Se tranforman a numericos si no lo eran y en caso de que sean menores de 0, de tranforman a nulos
 for col in cols_jugadores:
     jugadores[col] = pd.to_numeric(jugadores[col], errors="coerce")
     jugadores.loc[jugadores[col] < 0, col] = pd.NA
 
+# Se transforma la columna "calificacion_media" a numerico y los valores que no sean coherentes se establecen como nulos
 jugadores["calificacion_media"] = pd.to_numeric(jugadores["calificacion_media"], errors= "coerce")
 jugadores.loc[jugadores["calificacion_media"] > 10, "calificacion_media"] = pd.NA
 jugadores.loc[jugadores["calificacion_media"] < 0, "calificacion_media"] = pd.NA
@@ -149,12 +169,14 @@ jugadores.loc[jugadores["minutos_jugados"] > jugadores["partidos_jugados"] * 135
 jugadores.loc[jugadores["tarjetas_rojas"] > jugadores["partidos_jugados"], "tarjetas_rojas"] = pd.NA
 
 # Eventos
+# se eliminan los elementos dulicados
 if eventos.index.duplicated().sum() > 0: 
     print(f"Elementos duplicados antes: {eventos.index.duplicated().sum()}")
     eventos = eventos.reset_index().drop_duplicates(subset=["index_evento"]).set_index("index_evento")
     print(f"Elementos duplicados despues: {eventos.index.duplicated().sum()}")
 
 print()
+# Se rellenan los nulos con "Desconocido"
 if eventos.isna().sum().sum() > 0:
     print(f"Elementos nulos antes:")
     print("-----------------------------")
@@ -168,11 +190,13 @@ if eventos.isna().sum().sum() > 0:
 print()
 
 # Partidos
+# se eliminan los elementos dulicados
 if partidos.index.duplicated().sum() > 0: 
     print(f"Elementos duplicados antes: {partidos.duplicated().sum()}")
     partidos = partidos.drop_duplicates()
     print(f"Elementos duplicados despues: {partidos.duplicated().sum()}")
 print()
+# Se rellenan los nulos con "Desconocido"
 if partidos.isna().sum().sum() > 0:
     print(f"Elementos nulos antes:")
     print("-----------------------------")
@@ -193,18 +217,23 @@ if partidos.isna().sum().sum() > 0:
     print(partidos.isna().sum())
 print()
 partidos = partidos.astype({"marcador_local":"Int64","marcador_visitante":"Int64","penalty_local":"Int64","penalty_visitante":"Int64"})
-
+# El bucle recorre la columnas "penalty_local" y "penalty_visitante"
+# Si la estadistica de penatly es inderior a 10, se deja como esta. Sin embargo, si el número de penaltis señalados es mayor 
+# de 10, probablemente, ese dato sea erroneo (porque mas de 10 penatis en un mundial es bastante extraño) y se sustituye por su resto
 for i in ["penalty_local", "penalty_visitante"]:
     partidos[i] = partidos[i].where(partidos[i] < 10, partidos[i] // 10)
+# Se ponen los nombres de los paises en mayusculas
 partidos["pais_partido"] = partidos["pais_partido"].str.upper()
 partidos["ronda"] = partidos["ronda"].str.strip()
 
 #Jugadores 
+# se eliminan los elementos dulicados
 if jugadores.index.duplicated().sum() > 0: 
     print(f"Elementos duplicados antes: {jugadores.duplicated().sum()}")
     jugadores = jugadores.reset_index().drop_duplicates().set_index("nombre_jugador")    
     print(f"Elementos duplicados despues: {jugadores.duplicated().sum()}")
     print()
+# Se rellenan los nulos con "Desconocido"
 if jugadores.isna().sum().sum() > 0:
     print(f"Elementos nulos antes:")
     print("-----------------------------")
@@ -225,6 +254,7 @@ if jugadores.isna().sum().sum() > 0:
     print("-----------------------------")
     print(jugadores.isna().sum())
 print()
+# Se transforma la columnas "valor_mercado" en numerico 
 jugadores["valor_mercado"] = pd.to_numeric(jugadores["valor_mercado"], errors="coerce")
 
 # Para los duplicados se eliminan por id antes de hacer los merge para que no multipliquen filas. 
