@@ -1,10 +1,15 @@
 import pandas as pd 
 import zipfile
 from pathlib import Path
+import numpy as np
+import re
+from sklearn.linear_model import LinearRegression
 
+# Descomprimrir el archivo zip que contienelo ficheros 
 with zipfile.ZipFile("datasetsWC26.zip") as zip:
     zip.extractall("data")
 
+# Para el paso 1, buscamos lo ficheros que esten dentro de la carpeta "data" y buscamos los ficheros que acaben en .csv con "glob"
 for fichero in Path("data/datasetsWC26").glob("*.csv"):
     df = pd.read_csv(fichero, sep=None, encoding="utf-8", engine= "python")
     print(f"Nombre: {fichero.name}")
@@ -21,7 +26,7 @@ for fichero in Path("data/datasetsWC26").glob("*.csv"):
     print("="*100)
 ##########################################################################################################################################
 ##########################################################################################################################################
-
+# Para el paso 2
 selecciones_original = pd.read_csv("data/datasetsWC26/2026nationalteams.csv", sep=",", encoding="utf-8")
 selecciones_original = selecciones_original.dropna(subset= ["team_id"])
 selecciones_original["team_id"] = selecciones_original["team_id"].astype(int)
@@ -189,6 +194,10 @@ if partidos.isna().sum().sum() > 0:
 print()
 partidos = partidos.astype({"marcador_local":"Int64","marcador_visitante":"Int64","penalty_local":"Int64","penalty_visitante":"Int64"})
 
+for i in ["penalty_local", "penalty_visitante"]:
+    partidos[i] = partidos[i].where(partidos[i] < 10, partidos[i] // 10)
+partidos["pais_partido"] = partidos["pais_partido"].str.upper()
+partidos["ronda"] = partidos["ronda"].str.strip()
 
 #Jugadores 
 if jugadores.index.duplicated().sum() > 0: 
@@ -223,3 +232,124 @@ jugadores["valor_mercado"] = pd.to_numeric(jugadores["valor_mercado"], errors="c
 # (he escogido este valor porque ningun partido dura mas de 135 minutos, lo normal) y mas tarjetas rojas que partidos jugados.
 # Y para nulos, los textos los establecemos como "Desconocido"; contadores como 0, ya que si no hay registro, no ocurrió; y 
 # marcadores, valor_mercado y calificaion_media se dejan nulos, ya que un nulo no equivale a 0 goles  
+
+n_inicial = len(eventos)
+
+#Se ve que VAR Review y Review Var existen ambos, uno debe ser sustituido
+eventos["tipo_evento"] = eventos["tipo_evento"].replace({"Review VAR": "VAR Review"})
+#existen algunos index repetidos asique se eliminna los repes
+eventos = eventos[eventos["index_partido"].notna()]
+eventos = eventos.drop_duplicates()
+eventos["index_partido"] = eventos["index_partido"].astype("Int64")
+#Si algo ocurre en el min 0 se guarda y se vuelve un NAN
+cero_min = (eventos["minuto_evento"] == 0).sum()
+eventos["minuto_evento"] = eventos["minuto_evento"].replace(0, np.nan)
+
+#Hay eventos que ocurren en momentos imposibles como el min -90 asique se ponen como anomalos
+mins_invalid = ~eventos["minuto_evento"].between(1, 125)
+anomalo = mins_invalid.where(eventos["minuto_evento"].notna(), False)
+eventos = eventos[~anomalo].copy()
+
+#Se ha revisado las fechas con uniqe y eliminando un tipo de fecha cada vez y se han 
+#encontrado todos estos tipos de fechas se han separado para normalizar cada tipo
+forma1 = r"(\d{2})/(0[67])/(\d{4})"
+forma2 = r"(0[67])/(\d{2})/(\d{4})"
+forma3 = r"(\d{1,2}) ([A-Za-z]+) (\d{4})"
+forma4 = r"([A-Za-z]+) (\d{2}), (\d{4})"
+forma5 = r"(\d{2})-([A-Za-z]+)-(\d{2})"
+forma6 = r"(\d{4})-(\d{2})-(\d{2})T\S+"
+forma7 = r"(\d{2})\.(\d{2})\.(\d{4})"
+forma8 = r"([A-Za-z]+) (\d{2}) (\d{4})"
+forma9 = r"(\d{4})(\d{2})(\d{2})"
+forma10 = r"(\d{1,2}) de ([A-Za-z]+) de (\d{4})"
+forma11 = r"(\d{2})-(\d{2})-(\d{4})"
+# Se ponen los meses como numeros para la normalizacion
+meses = {"ene": "01", "jan": "01", "feb": "02", "mar": "03", "abr": "04", "apr": "04", "may": "05", "jun": "06",
+         "jul": "07", "ago": "08", "aug": "08", "sep": "09", "oct": "10", "nov": "11", "dic": "12", "dec": "12"}
+dia_bien = []
+mes_bien = []
+anio_bien = []
+#Para cada fecha la pone en un sitio y encuentra su dia mes y año
+for fecha in partidos["fecha_partido"]:
+    fecha = str(fecha).strip()
+
+    if re.fullmatch(forma1 , fecha):
+        dia, mes, anio = re.fullmatch(forma1,fecha).groups()
+    elif re.fullmatch(forma2 , fecha):
+        mes, dia, anio = re.fullmatch(forma2, fecha).groups()
+    elif re.fullmatch(forma3 , fecha):
+            dia, mes, anio = re.fullmatch(forma3, fecha).groups()
+            mes = mes.lower()
+            mes = mes[:3]
+            mes = meses[mes]
+    elif re.fullmatch(forma4 , fecha):
+            mes, dia, anio = re.fullmatch(forma4, fecha).groups()
+            mes = mes.lower()
+            mes = mes[:3]
+            mes = meses[mes]
+    elif re.fullmatch(forma5 , fecha):
+            dia, mes, anio = re.fullmatch(forma5, fecha).groups()
+            mes = mes.lower()
+            mes = meses[mes]
+            anio = f"20{anio}"
+    elif re.fullmatch(forma6 , fecha):
+            anio, mes, dia = re.fullmatch(forma6,fecha).groups()
+    elif re.fullmatch(forma7 , fecha):
+            dia, mes, anio = re.fullmatch(forma7,fecha).groups()
+    elif re.fullmatch(forma8 , fecha):
+            mes, dia, anio = re.fullmatch(forma8,fecha).groups()
+            mes = mes.lower()
+            mes = meses[mes]
+    elif re.fullmatch(forma9 , fecha):
+            anio, mes, dia = re.fullmatch(forma9,fecha).groups()
+    elif re.fullmatch(forma10 , fecha):
+            dia, mes, anio = re.fullmatch(forma10,fecha).groups()
+            mes = mes.lower()
+            mes = mes[:3]
+            mes = meses[mes]
+    elif re.fullmatch(forma11 , fecha):
+            mes, dia, anio = re.fullmatch(forma11,fecha).groups()
+    else:
+        #Pra chequear si faltaba algun tipo de fecha se añadio este print
+        print(fecha)
+
+    dia_bien.append(int(dia))
+    mes_bien.append(int(mes))
+    anio_bien.append(int(anio))
+
+#Se arrgela la columna con las fechas en el mismo formato
+partidos["fecha_partido"] = pd.to_datetime(pd.DataFrame({"year": anio_bien, "month": mes_bien, "day": dia_bien}, index=partidos.index))
+
+#Se encuentra la media de los valores de valor mercado segun su seleccion y se imputan 
+media_sele = jugadores.groupby("seleccion_nacional")["valor_mercado"].transform("mean")
+jugadores["valor_mercado"] = jugadores["valor_mercado"].fillna(media_sele)
+
+#Se separan los porteros y los jugadores sin calificacion
+porteros = jugadores["posicion"] == "GK"
+sin_nota = jugadores["calificacion_media"].isna()
+
+#Para los porteros se hace un linear regression con paradas y goles _concedidos en vez de goles y 
+#asistencias y se imputan en los porteros sin nota
+vars_porteros = ["paradas", "goles_concedidos", "tarjetas_amarillas", "tarjetas_rojas"]
+con_nota = jugadores[porteros & ~sin_nota]
+modelo = LinearRegression().fit(con_nota[vars_porteros], con_nota["calificacion_media"])
+faltan = jugadores[porteros & sin_nota]
+jugadores.loc[porteros & sin_nota, "calificacion_media"] = modelo.predict(faltan[vars_porteros])
+
+#Se hace lo mismo pero para el resto de jugadores, solo contando goles asistencias y tarjetas, un 
+#poco injusto para los defensas.
+vars_campo = ["goles", "asistencias", "tarjetas_amarillas", "tarjetas_rojas"]
+con_nota = jugadores[~porteros & ~sin_nota]
+modelo = LinearRegression().fit(con_nota[vars_campo], con_nota["calificacion_media"])
+faltan = jugadores[~porteros & sin_nota]
+jugadores.loc[~porteros & sin_nota, "calificacion_media"] = modelo.predict(faltan[vars_campo])
+
+#Usa el orden cronoglogico del partido ya que sabes entre que minutos ha pasado el evento
+#Y imputa un minuto redondeado entre los eventos del mismo partido.
+eventos = eventos.sort_index()
+eventos["minuto_evento"] = eventos.groupby("index_partido")["minuto_evento"].transform(lambda s: s.interpolate().bfill().ffill())
+eventos["minuto_evento"] = eventos["minuto_evento"].round().astype("Int64")
+
+partidos.to_excel("partidosWC26.xlsx")
+eventos.to_excel("eventosWC26.xlsx")
+jugadores.to_excel("jugadoresWC2026.xlsx")
