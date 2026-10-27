@@ -4,6 +4,9 @@ from pathlib import Path
 import numpy as np
 import re
 from sklearn.linear_model import LinearRegression
+import matplotlib.pyplot as plt
+import seaborn as sns
+import streamlit as st
 
 # Descomprimrir el archivo zip que contienelo ficheros 
 with zipfile.ZipFile("datasetsWC26.zip") as zip:
@@ -383,3 +386,69 @@ eventos["minuto_evento"] = eventos["minuto_evento"].round().astype("Int64")
 partidos.to_excel("partidosWC26.xlsx")
 eventos.to_excel("eventosWC26.xlsx")
 jugadores.to_excel("jugadoresWC2026.xlsx")
+
+
+##########################################################################################################################################
+##########################################################################################################################################
+# BLOQUE 2 
+sns.set_theme(style="whitegrid")
+ 
+st.set_page_config(
+    page_title="Mundial 2026",
+    layout="wide"
+)
+ 
+st.title("Mundial 2026 · Análisis de datos")
+
+##########################################################################################################################################
+##########################################################################################################################################
+# DATOS
+
+
+partidos = pd.read_excel()
+partidos = pd.read_excel("partidosWC26.xlsx", index_col=0)
+eventos = pd.read_excel("eventosWC26.xlsx", index_col=0)
+jugadores = pd.read_excel("jugadoresWC2026.xlsx", index_col=0).reset_index()
+
+# Ponemos un nombre que sea mas manejable 
+partidos["fecha_partido"] = pd.to_datetime(partidos["fecha_partido"])
+partidos["nombre_partido"] = (partidos["seleccion_local"] + " vs " + partidos["seleccion_visitante"] + " (" + partidos["fecha_partido"].dt.strftime("%d/%m/%Y") + ")")
+
+# Se le añade cada evento con su partido
+eventos["ronda"] = eventos["index_partido"].map(partidos["ronda"])
+
+# Asociamos colores a cada evento para que no se repita en cada caso 
+tipos = sorted(eventos["tipo_evento"].unique())
+colores = {}
+
+for i, tipo in enumerate(tipos):
+    colores[tipo] = plt.cm.tab10(i % 10)
+
+selec1, selec2, selec3, selec4 = st.tabs([
+    "1. Eventos de un partido",
+    "2. Mapa de calor",
+    "3. Eventos por selección",
+    "4. Valor de mercado vs calificación"
+])
+##########################################################################################################################################
+##########################################################################################################################################
+with selec1:
+    idex_con_eventos = eventos["index_partido"].dropna().unique()
+    opciones = partidos[partidos.index.isin(idex_con_eventos)].sort_values("fecha_partido")["nombre_partido"]
+
+    nombre = st.selectbox("Elige un partido", opciones)
+    index_partido = opciones[opciones == nombre].index[0]
+    mostrar_nombres = st.checkbox("Mostrar el nombre del jugador sobre cada barra")
+
+    ev_partido = eventos[eventos["index_partido"] == index_partido].sort_values("minuto_evento")
+    ev_partido = ev_partido.assign(base=ev_partido.groupby("minuto_evento").cumcount())
+
+### CONTINUAR
+
+
+with selec2:
+     pass
+
+
+     
+     
