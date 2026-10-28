@@ -4,8 +4,7 @@ from pathlib import Path
 import numpy as np
 import re
 from sklearn.linear_model import LinearRegression
-import matplotlib.pyplot as plt
-import seaborn as sns
+import plotly.express as px
 import streamlit as st
 
 # Descomprimrir el archivo zip que contienelo ficheros 
@@ -181,29 +180,15 @@ if eventos.index.duplicated().sum() > 0:
 print()
 # Se rellenan los nulos con "Desconocido"
 if eventos.isna().sum().sum() > 0:
-    print(f"Elementos nulos antes:")
-    print("-----------------------------")
-    print(eventos.isna().sum())    
     eventos = eventos.fillna({"nombre_jugador": "Desconocido", 
             "seleccion_evento": "Desconocido",
             "tipo_evento": "Desconocido"})
-    print(f"Elementos nulos despues:")
-    print("-----------------------------")
-    print(eventos.isna().sum())
-print()
-
 # Partidos
 # se eliminan los elementos dulicados
 if partidos.index.duplicated().sum() > 0: 
-    print(f"Elementos duplicados antes: {partidos.duplicated().sum()}")
     partidos = partidos.drop_duplicates()
-    print(f"Elementos duplicados despues: {partidos.duplicated().sum()}")
-print()
 # Se rellenan los nulos con "Desconocido"
-if partidos.isna().sum().sum() > 0:
-    print(f"Elementos nulos antes:")
-    print("-----------------------------")
-    print(partidos.isna().sum())    
+if partidos.isna().sum().sum() > 0:    
     partidos = partidos.fillna({ 
             "fecha_partido":"Desconocido",
             "ronda":"Desconocido",
@@ -215,10 +200,7 @@ if partidos.isna().sum().sum() > 0:
             "arbitro_partido":"Desconocido",
             "seleccion_local":"Desconocido",
             "seleccion_visitante":"Desconocido"})
-    print(f"Elementos nulos despues:")
-    print("-----------------------------")
-    print(partidos.isna().sum())
-print()
+    
 partidos = partidos.astype({"marcador_local":"Int64","marcador_visitante":"Int64","penalty_local":"Int64","penalty_visitante":"Int64"})
 # El bucle recorre la columnas "penalty_local" y "penalty_visitante"
 # Si la estadistica de penatly es inderior a 10, se deja como esta. Sin embargo, si el número de penaltis señalados es mayor 
@@ -232,15 +214,9 @@ partidos["ronda"] = partidos["ronda"].str.strip()
 #Jugadores 
 # se eliminan los elementos dulicados
 if jugadores.index.duplicated().sum() > 0: 
-    print(f"Elementos duplicados antes: {jugadores.duplicated().sum()}")
     jugadores = jugadores.reset_index().drop_duplicates().set_index("nombre_jugador")    
-    print(f"Elementos duplicados despues: {jugadores.duplicated().sum()}")
-    print()
 # Se rellenan los nulos con "Desconocido"
 if jugadores.isna().sum().sum() > 0:
-    print(f"Elementos nulos antes:")
-    print("-----------------------------")
-    print(jugadores.isna().sum())
     jugadores = jugadores.fillna({
             "seleccion_nacional":"Desconocido",
             "club_jugador":"Desconocido",
@@ -253,10 +229,6 @@ if jugadores.isna().sum().sum() > 0:
             "tarjetas_rojas":0, 
             "paradas":0, 
             "goles_concedidos":0,})
-    print(f"Elementos nulos despues:")
-    print("-----------------------------")
-    print(jugadores.isna().sum())
-print()
 # Se transforma la columnas "valor_mercado" en numerico 
 jugadores["valor_mercado"] = pd.to_numeric(jugadores["valor_mercado"], errors="coerce")
 
@@ -391,24 +363,25 @@ jugadores.to_excel("jugadoresWC2026.xlsx")
 ##########################################################################################################################################
 ##########################################################################################################################################
 # BLOQUE 2 
-sns.set_theme(style="whitegrid")
  
 st.set_page_config(
     page_title="Mundial 2026",
     layout="wide"
 )
  
-st.title("Mundial 2026 · Análisis de datos")
+st.title("Mundial 2026 - Análisis de datos")
 
 ##########################################################################################################################################
 ##########################################################################################################################################
 # DATOS
-
-
-partidos = pd.read_excel()
-partidos = pd.read_excel("partidosWC26.xlsx", index_col=0)
-eventos = pd.read_excel("eventosWC26.xlsx", index_col=0)
-jugadores = pd.read_excel("jugadoresWC2026.xlsx", index_col=0).reset_index()
+# Esta linea hace que no se lea el fichero cada vez que se utliza un filtro
+@st.cache_data
+def datos():
+    partidos = pd.read_excel("partidosWC26.xlsx", index_col=0)
+    eventos = pd.read_excel("eventosWC26.xlsx", index_col=0)
+    jugadores = pd.read_excel("jugadoresWC2026.xlsx", index_col=0).reset_index()
+    return partidos, eventos, jugadores
+partidos, eventos, jugadores = datos()
 
 # Ponemos un nombre que sea mas manejable 
 partidos["fecha_partido"] = pd.to_datetime(partidos["fecha_partido"])
@@ -420,9 +393,9 @@ eventos["ronda"] = eventos["index_partido"].map(partidos["ronda"])
 # Asociamos colores a cada evento para que no se repita en cada caso 
 tipos = sorted(eventos["tipo_evento"].unique())
 colores = {}
-
+colrs = px.colors.qualitative.Plotly
 for i, tipo in enumerate(tipos):
-    colores[tipo] = plt.cm.tab10(i % 10)
+    colores[tipo] = colrs[i % len(colrs)]
 
 selec1, selec2, selec3, selec4 = st.tabs([
     "1. Eventos de un partido",
@@ -433,21 +406,101 @@ selec1, selec2, selec3, selec4 = st.tabs([
 ##########################################################################################################################################
 ##########################################################################################################################################
 with selec1:
+    st.subheader("Eventos en un partido")
     idex_con_eventos = eventos["index_partido"].dropna().unique()
     opciones = partidos[partidos.index.isin(idex_con_eventos)].sort_values("fecha_partido")["nombre_partido"]
 
     nombre = st.selectbox("Elige un partido", opciones)
     index_partido = opciones[opciones == nombre].index[0]
-    mostrar_nombres = st.checkbox("Mostrar el nombre del jugador sobre cada barra")
 
     ev_partido = eventos[eventos["index_partido"] == index_partido].sort_values("minuto_evento")
-    ev_partido = ev_partido.assign(base=ev_partido.groupby("minuto_evento").cumcount())
-
-### CONTINUAR
+    ev_partido = ev_partido.assign(cantidad=1)
+    
+    fig1 = px.bar(ev_partido,
+                x = "minuto_evento",
+                y = "cantidad",
+                color = "tipo_evento",
+                color_discrete_map = colores,
+                hover_data=["seleccion_evento", "minuto_evento"],
+                hover_name="nombre_jugador",
+                title= nombre, 
+                labels = {"minuto_evento": "Minuto del partido",
+                        "tipo_evento": "Tipo de evento",
+                        "seleccion_evento": "Selección",
+                        "cantidad": "Cantidad"})
+    fig1.update_traces(width=0.5)
+    fig1.update_yaxes(dtick=1)
+    st.plotly_chart(fig1, use_container_width=True)
 
 
 with selec2:
-     pass
+    st.subheader("Eventos a lo largo del partido")
+    rondas = sorted(eventos["ronda"].dropna().unique())
+
+    c1,c2 = st.columns(2)
+    tipos_selec = c1.multiselect("Tipos de evento", tipos, default=tipos)
+    rondas_selec = c2.multiselect("Ronda", rondas, default=rondas)
+    filtro = eventos[eventos["tipo_evento"].isin(tipos_selec) & eventos["ronda"].isin(rondas_selec)]
+    if filtro.empty:
+        st.warning("No hay eventos para los filtros escogidos")
+    else: 
+        tramos = pd.cut(
+            filtro["minuto_evento"],
+            bins=[0, 15, 30, 45, 60, 75, 90, 105, 120, 125],
+            labels=["1-15", "16-30", "31-45", "46-60", "61-75", "76-90", "91-105", "106-120", "121-125"])
+
+        co1,co2,co3,co4 = st.columns(4)
+        co1.metric("Primera parte",(filtro["minuto_evento"] <= 45).sum())
+        co2.metric("Segunda parte",(filtro["minuto_evento"].between(46,90)).sum())
+        co3.metric("Descuento y prórroga",(filtro["minuto_evento"] < 90).sum())
+        # co4.metric("Momento con mas eventos" ,filtro.value_counts().idxmax())
+
+        fig2 = px.density_heatmap(filtro,
+                                x= "minuto_evento", 
+                                y= "tipo_evento",
+                                labels={"minuto_evento": "Minuto del partido", "tipo_evento": "Tipo de evento"},
+                                nbinsx=25,
+                                title="Eventos relevantes del partido",
+                                color_continuous_scale="YlOrRd",)
+                        
+        st.plotly_chart(fig2, use_container_width=True)
+
+with selec3:
+    st.subheader("Eventos de una selección: a favor y en contra")
+    selecciones = set(partidos["seleccion_local"]) | set(partidos["seleccion_visitante"])
+    selecciones.discard("Desconocido")
+
+    seleccion = st.selectbox("Elige una selección", sorted(selecciones))
+
+    index_seleccion = partidos[(partidos["seleccion_local"] == seleccion) | (partidos["seleccion_visitante"] == seleccion)].index
+    eventos_seleccion = eventos[eventos["index_partido"].isin(index_seleccion)]
+    ev_selec_favor = eventos_seleccion[eventos_seleccion["seleccion_evento"] == seleccion]
+    ev_selec_contra = eventos_seleccion[(eventos_seleccion["seleccion_evento"] != seleccion) & (eventos_seleccion["seleccion_evento"] !=  "Descnocido")]
+
+    def contar_df(df):
+        return df["tipo_evento"].value_counts().rename_axis("tipo_evento").reset_index(name="cantidad")
+
+    c1, c2 = st.columns(2)
+
+    fig3a = px.pie(contar_df(ev_selec_favor),
+                   names = "tipo_evento",
+                   values = "cantidad",
+                   color = "tipo_evento",
+                   title=f"Eventos de {seleccion} a favor")
+    fig3a.update_traces(textinfo="value")
+    c1.plotly_chart(fig3a, use_container_width=True)
+
+    fig3b = px.pie(contar_df(ev_selec_contra),
+                   names = "tipo_evento",
+                   values = "cantidad",
+                   color = "tipo_evento",
+                   title=f"Eventos de {seleccion} en contra")
+    fig3b.update_traces(textinfo="value")
+    c2.plotly_chart(fig3b, use_container_width=True)
+
+with selec4:
+    st.subheader("Valor de mercado vs calificación media")
+    
 
 
      
