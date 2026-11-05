@@ -545,7 +545,7 @@ with selec4:
                 "posicion": "Posición"
             }
         )
-        st.plotly_chart(fig4, use_container_width=True)
+        st.plotly_chart(fig4, use_container_width=True) 
 
 
      
