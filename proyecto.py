@@ -4,6 +4,8 @@ from pathlib import Path
 import numpy as np
 import re
 from sklearn.linear_model import LinearRegression
+import plotly.express as px
+import streamlit as st
 
 # Descomprimrir el archivo zip que contienelo ficheros 
 with zipfile.ZipFile("datasetsWC26.zip") as zip:
@@ -178,29 +180,15 @@ if eventos.index.duplicated().sum() > 0:
 print()
 # Se rellenan los nulos con "Desconocido"
 if eventos.isna().sum().sum() > 0:
-    print(f"Elementos nulos antes:")
-    print("-----------------------------")
-    print(eventos.isna().sum())    
     eventos = eventos.fillna({"nombre_jugador": "Desconocido", 
             "seleccion_evento": "Desconocido",
             "tipo_evento": "Desconocido"})
-    print(f"Elementos nulos despues:")
-    print("-----------------------------")
-    print(eventos.isna().sum())
-print()
-
 # Partidos
 # se eliminan los elementos dulicados
 if partidos.index.duplicated().sum() > 0: 
-    print(f"Elementos duplicados antes: {partidos.duplicated().sum()}")
     partidos = partidos.drop_duplicates()
-    print(f"Elementos duplicados despues: {partidos.duplicated().sum()}")
-print()
 # Se rellenan los nulos con "Desconocido"
-if partidos.isna().sum().sum() > 0:
-    print(f"Elementos nulos antes:")
-    print("-----------------------------")
-    print(partidos.isna().sum())    
+if partidos.isna().sum().sum() > 0:    
     partidos = partidos.fillna({ 
             "fecha_partido":"Desconocido",
             "ronda":"Desconocido",
@@ -212,10 +200,7 @@ if partidos.isna().sum().sum() > 0:
             "arbitro_partido":"Desconocido",
             "seleccion_local":"Desconocido",
             "seleccion_visitante":"Desconocido"})
-    print(f"Elementos nulos despues:")
-    print("-----------------------------")
-    print(partidos.isna().sum())
-print()
+    
 partidos = partidos.astype({"marcador_local":"Int64","marcador_visitante":"Int64","penalty_local":"Int64","penalty_visitante":"Int64"})
 # El bucle recorre la columnas "penalty_local" y "penalty_visitante"
 # Si la estadistica de penatly es inderior a 10, se deja como esta. Sin embargo, si el número de penaltis señalados es mayor 
@@ -229,15 +214,9 @@ partidos["ronda"] = partidos["ronda"].str.strip()
 #Jugadores 
 # se eliminan los elementos dulicados
 if jugadores.index.duplicated().sum() > 0: 
-    print(f"Elementos duplicados antes: {jugadores.duplicated().sum()}")
     jugadores = jugadores.reset_index().drop_duplicates().set_index("nombre_jugador")    
-    print(f"Elementos duplicados despues: {jugadores.duplicated().sum()}")
-    print()
 # Se rellenan los nulos con "Desconocido"
 if jugadores.isna().sum().sum() > 0:
-    print(f"Elementos nulos antes:")
-    print("-----------------------------")
-    print(jugadores.isna().sum())
     jugadores = jugadores.fillna({
             "seleccion_nacional":"Desconocido",
             "club_jugador":"Desconocido",
@@ -250,10 +229,6 @@ if jugadores.isna().sum().sum() > 0:
             "tarjetas_rojas":0, 
             "paradas":0, 
             "goles_concedidos":0,})
-    print(f"Elementos nulos despues:")
-    print("-----------------------------")
-    print(jugadores.isna().sum())
-print()
 # Se transforma la columnas "valor_mercado" en numerico 
 jugadores["valor_mercado"] = pd.to_numeric(jugadores["valor_mercado"], errors="coerce")
 
@@ -476,8 +451,8 @@ with selec2:
         co1,co2,co3,co4 = st.columns(4)
         co1.metric("Primera parte",(filtro["minuto_evento"] <= 45).sum())
         co2.metric("Segunda parte",(filtro["minuto_evento"].between(46,90)).sum())
-        co3.metric("Descuento y prórroga",(filtro["minuto_evento"] < 90).sum())
-        # co4.metric("Momento con mas eventos" ,filtro.value_counts().idxmax())
+        co3.metric("Descuento y prórroga",(filtro["minuto_evento"] > 90).sum())
+        co4.metric("Momento con mas eventos" ,tramos.value_counts().idxmax())
 
         fig2 = px.density_heatmap(filtro,
                                 x= "minuto_evento", 
@@ -524,8 +499,49 @@ with selec3:
 
 with selec4:
     st.subheader("Valor de mercado vs calificación media")
+    players = jugadores[jugadores["minutos_jugados"] >= 15].dropna(subset="partidos_jugados")
+
+    c1, c2 ,c3 = st.columns(3)
+    sel = c1.multiselect("Selección (vacio es todas)", sorted(players["seleccion_nacional"].unique()))
+    pos = c1.multiselect("Selección (vacio es todas)", sorted(players["posicion"].unique()))
+
+    partidos_min, partidos_max = c3.slider("Partidos jugados", 
+                                           min_value=int(players["partidos_jugados"].min()),
+                                           max_value=int(players["partidos_jugados"].max()),
+                                           value=(int(players["partidos_jugados"].min()),
+                                                int(players["partidos_jugados"].max())))
     
+    log_scale = st.checkbox("Escala logarítmica en el valor de mercado")
+    filter = players[players["partidos_jugados"].between(partidos_min, partidos_max)]
+    if sel: 
+        filter = filter[filter["seleccion_nacional"].isin(sel)]
+    if pos:
+        filter = filter[filter["posicion"].isin(pos)]
 
+    filter = filter.dropna(subset=["valor_mercado", "calificacion_media"])
 
-     
-     
+    if len(filter) < 2:
+        st.warning("No hay suficientes jugadores con los filtros elegidos.")
+    else:
+        correlacion = filter["valor_mercado"].corr(filter["calificacion_media"])
+
+        s1,s2 = st.columns(2)
+        s1.metric("Jugadores", len(filter))
+        s2.metric("Correlación", f"{correlacion}")
+
+        fig4 = px.scatter(
+            filter,
+            x="valor_mercado",
+            y="calificacion_media",
+            color="posicion",
+            log_x=log_scale,
+            hover_name="nombre_jugador",
+            hover_data=["seleccion_nacional", "partidos_jugados", "minutos_jugados"],
+            title="Valor de mercado y calificación media",
+            labels={
+                "valor_mercado": "Valor de mercado (€)",
+                "calificacion_media": "Calificación media",
+                "posicion": "Posición"
+            }
+        )
+        st.plotly_chart(fig4, use_container_width=True)
