@@ -397,14 +397,20 @@ colrs = px.colors.qualitative.Plotly
 for i, tipo in enumerate(tipos):
     colores[tipo] = colrs[i % len(colrs)]
 
-selec1, selec2, selec3, selec4 = st.tabs([
+#Cada una de las pestañas de la pagina 
+selec1, selec2, selec3, selec4, selec5, selec6, selec7, selec8= st.tabs([
     "1. Eventos de un partido",
     "2. Mapa de calor",
     "3. Eventos por selección",
-    "4. Valor de mercado vs calificación"
+    "4. Valor de mercado vs calificación",
+    "5. Top 15 por métrica",
+    "6. Analisis rendimiento",
+    "7. Tarjetas por partidos",
+    "8. Analisis arbitral"
 ])
 ##########################################################################################################################################
 ##########################################################################################################################################
+#Para programar dentro de la pestaña nº1: 
 with selec1:
     st.subheader("Eventos en un partido")
     idex_con_eventos = eventos["index_partido"].dropna().unique()
@@ -452,8 +458,8 @@ with selec2:
         co1,co2,co3,co4 = st.columns(4)
         co1.metric("Primera parte",(filtro["minuto_evento"] <= 45).sum())
         co2.metric("Segunda parte",(filtro["minuto_evento"].between(46,90)).sum())
-        co3.metric("Descuento y prórroga",(filtro["minuto_evento"] < 90).sum())
-        # co4.metric("Momento con mas eventos" ,filtro.value_counts().idxmax())
+        co3.metric("Descuento y prórroga",(filtro["minuto_evento"] > 90).sum())
+        co4.metric("Momento con mas eventos" ,tramos.value_counts().idxmax())
 
         fig2 = px.density_heatmap(filtro,
                                 x= "minuto_evento", 
@@ -545,8 +551,232 @@ with selec4:
                 "posicion": "Posición"
             }
         )
-        st.plotly_chart(fig4, use_container_width=True) 
+        st.plotly_chart(fig4, use_container_width=True)
 
+with selec5:
+    st.subheader("Top 15 jugadores por métrica de rendimiento")
 
-     
-     
+    #En la metricas True define si es una medida positiva o negativa 
+    metricas = {"Goles / minuto": ("goles_min", True),
+        "Goles + Asistencias / minuto": ("ga_min", True),
+        "Asistencias / minuto": ("asist_min", True),
+        "Goles concedidos / minuto": ("gc_min", False),
+        "Tarjetas amarillas / minuto": ("amar_min", False),
+        "Tarjetas rojas / minuto": ("rojas_min", False),
+        "Métrica agregada": ("agregada", True)}
+
+    c1, c2, c3 = st.columns(3)
+    metrica = c1.selectbox("Métrica", list(metricas.keys()), index=len(metricas) - 1)
+    min_minutos = c2.slider("Minutos mínimos jugados", 0, 500, 180, step=30)
+    pos5 = c3.multiselect("Posición", sorted(jugadores["posicion"].unique()))
+
+    #Pesos elegidos por mi ya que no habia pesos reales 
+    with st.expander("Pesos de la métrica agregada"):
+        p1, p2, p3, p4, p5 = st.columns(5)
+        w_goles = p1.number_input("Goles", value=1.0, step=0.1)
+        w_asist = p2.number_input("Asistencias", value=0.5, step=0.1)
+        w_gc = p3.number_input("Goles concedidos (resta)", value=0.3, step=0.1)
+        w_amar = p4.number_input("Amarillas (resta)", value=0.1, step=0.1)
+        w_roja = p5.number_input("Rojas (resta)", value=0.5, step=0.1)
+
+    columna, mas_es_mejor = metricas[metrica]
+
+    rend = jugadores.copy()
+    rend["ranking_valor"] = rend["valor_mercado"].rank(ascending=False, method="min")
+    total_jugadores = len(rend)
+
+    rend = rend[(rend["minutos_jugados"] >= min_minutos) & (rend["minutos_jugados"] > 0)]
+    if pos5:
+        rend = rend[rend["posicion"].isin(pos5)]
+    # Los goles concedidos solo tienen sentido en porteros en el resto siempre es 0
+
+    if columna == "gc_min":
+        rend = rend[rend["posicion"] == "GK"]
+ 
+    if rend.empty:
+        st.warning("No hay jugadores con los filtros elegidos.")
+
+    else:
+        # Métricas por minuto, expresadas por 90 minutos para que sean legibles
+        m = rend["minutos_jugados"]
+        rend["goles_min"] = rend["goles"] / m * 90
+        rend["ga_min"] = (rend["goles"] + rend["asistencias"]) / m * 90
+        rend["asist_min"] = rend["asistencias"] / m * 90
+        rend["gc_min"] = rend["goles_concedidos"] / m * 90
+        rend["amar_min"] = rend["tarjetas_amarillas"] / m * 90
+        rend["rojas_min"] = rend["tarjetas_rojas"] / m * 90
+        rend["agregada"] = (w_goles * rend["goles_min"] + w_asist * rend["asist_min"]
+                            - w_gc * rend["gc_min"] - w_amar * rend["amar_min"]
+                            - w_roja * rend["rojas_min"])
+ 
+        # Si "menos es mejor" el mejor es el valor más bajo. Hay muchos empates a 0,
+        # así que se desempata por minutos jugados (más minutos sin tarjetas = más mérito).
+        top = rend.sort_values([columna, "minutos_jugados"], ascending=[not mas_es_mejor, False]).head(15).copy()
+        top["jugador"] = top["nombre_jugador"] + " (" + top["seleccion_nacional"] + ")"
+        top["texto_ranking"] = top["ranking_valor"].astype(int).astype(str) + "º en valor"
+ 
+        fig5 = px.bar(
+            top,
+            x=columna,
+            y="jugador",
+            orientation="h",
+            color="ranking_valor",
+            color_continuous_scale="Viridis_r",
+            range_color=[1, total_jugadores],
+            text="texto_ranking",
+            hover_name="nombre_jugador",
+            hover_data={"jugador": False, "ranking_valor": False, "texto_ranking": False,
+                        columna: ":.3f", "posicion": True, "valor_mercado": ":.1f",
+                        "minutos_jugados": True, "goles": True, "asistencias": True},
+            title=f"Top 15 · {metrica} (por 90 minutos) · mínimo {min_minutos} min",
+            labels={columna: f"{metrica} (por 90')", "jugador": "",
+                    "ranking_valor": "Ranking valor de mercado"}
+        )
+        fig5.update_yaxes(autorange="reversed")      # el nº 1 arriba
+        fig5.update_traces(textposition="outside")
+        fig5.update_layout(height=650)
+        st.plotly_chart(fig5, use_container_width=True)
+ 
+        # ¿Coinciden los más valiosos con los que mejor rinden?
+        # Suele haber gente del top en las mejores posiciones. Se expande en el powerpoint
+        s1, s2, s3 = st.columns(3)
+        s1.metric("Del Top 15, en el Top 100 de valor", f"{(top['ranking_valor'] <= 100).sum()} / 15")
+        s2.metric("Ranking de valor mediano del Top 15", f"{int(top['ranking_valor'].median())}º")
+        signo = 1 if mas_es_mejor else -1
+        s3.metric("Correlación rendimiento-valor (Spearman)",
+                  f"{signo * rend[columna].corr(rend['valor_mercado'], method='spearman'):.2f}")
+
+with selec6:
+    st.subheader("Minutos jugados, calificación media y valor de mercado")
+
+    burb = jugadores.dropna(subset=["minutos_jugados", "calificacion_media", "valor_mercado"]).copy()
+    burb = burb[burb["minutos_jugados"] > 0]
+
+    #Opciones para poner las columnas de los filtros
+    c1, c2 = st.columns(2)
+    sel6 = c1.multiselect("Selección (vacio es todas)", sorted(burb["seleccion_nacional"].unique()), key="sel6")
+    pos6 = c2.multiselect("Posición (vacio es todas)", sorted(burb["posicion"].unique()), key="pos6")
+
+    # Los filtros de posicion y selecion
+    if sel6:   
+        burb = burb[burb["seleccion_nacional"].isin(sel6)]
+    if pos6:
+        burb = burb[burb["posicion"].isin(pos6)]
+
+    #Si con los filtros no hay nada:
+    if burb.empty:
+        st.warning("No hay jugadores con los filtros elegidos.")
+
+    else:
+        #Se crea una columna donde se ve si el jugadro a marcado o no
+        burb["marcado"] = burb["goles"].apply(lambda g: "Ha marcado" if g > 0 else "No ha marcado")
+ 
+        fig6 = px.scatter(
+            burb,
+            x="minutos_jugados",
+            y="calificacion_media",
+            size="valor_mercado",
+            size_max=45,
+            color="marcado",
+            color_discrete_map={"Ha marcado": "#E63947", "No ha marcado": "#A8B2BD"},
+            category_orders={"marcado": ["Ha marcado", "No ha marcado"]},
+            hover_name="nombre_jugador",
+            hover_data={"seleccion_nacional": True, "posicion": True, "goles": True,
+                        "valor_mercado": ":,.0f", "minutos_jugados": True,
+                        "calificacion_media": ":.2f", "marcado": False},
+            title="Minutos jugados vs calificación media, tamaño = valor de mercado",
+            labels={"minutos_jugados": "Minutos jugados",
+                    "calificacion_media": "Calificación media",
+                    "valor_mercado": "Valor de mercado (€)",
+                    "marcado": "Goleador",
+                    "seleccion_nacional": "Selección",
+                    "posicion": "Posición",
+                    "goles": "Goles"}
+        )
+        fig6.update_layout(height=650)
+        st.plotly_chart(fig6, use_container_width=True)
+
+with selec7:
+    st.subheader("Tarjetas por partido y ronda")
+ 
+    # Se cuentan las tarjetas (amarillas y rojas) de cada partido
+    # los partidos sin tarjetas cuentan como 0
+    tarjetas = eventos[eventos["tipo_evento"].isin(["Yellow Card", "Red Card"])]
+    num_tarjetas = tarjetas.groupby("index_partido").size()
+    box = partidos[["nombre_partido", "ronda"]].copy()
+    box["tarjetas"] = num_tarjetas.reindex(box.index).fillna(0).astype(int)
+ 
+    # Orden cronológico de las rondas del Mundial
+    orden_rondas = ["Group Stage", "Round of 32", "Round of 16", "Quarter-finals", "Semi-finals", "Third-place match", "Final"]
+    orden_rondas = [r for r in orden_rondas if r in box["ronda"].unique()]
+ 
+    fig7 = px.box(
+        box,
+        x="ronda",
+        y="tarjetas",
+        points="all",
+        hover_name="nombre_partido",
+        hover_data={"ronda": False, "tarjetas": True},
+        category_orders={"ronda": orden_rondas},
+        title="Distribución del número de tarjetas por partido según la ronda",
+        labels={"ronda": "Ronda", "tarjetas": "Tarjetas por partido"}
+    )
+    fig7.update_layout(height=600)
+    st.plotly_chart(fig7, use_container_width=True)
+
+with selec8: 
+    st.subheader("Índice de Intervención Arbitral")
+ 
+    # Puntos por tipo de evento: amarilla=1, roja=3, VAR Review=1, gol=0.2
+    puntos = {"Yellow Card": 1, "Red Card": 3, "VAR Review": 1, "Goal": 0.2}
+    ev_puntos = eventos[eventos["tipo_evento"].isin(puntos.keys())].copy()
+    ev_puntos["puntos"] = ev_puntos["tipo_evento"].map(puntos)
+ 
+    # Índice de cada partido (los partidos sin eventos puntuables valen 0)
+    indice = ev_puntos.groupby("index_partido")["puntos"].sum()
+    arb = partidos[["nombre_partido", "ronda", "arbitro_partido", "seleccion_local", "seleccion_visitante"]].copy()
+    arb["indice"] = indice.reindex(arb.index).fillna(0)
+ 
+    rondas8 = sorted(arb["ronda"].dropna().unique())
+    selecciones8 = set(arb["seleccion_local"]) | set(arb["seleccion_visitante"])
+    selecciones8.discard("Desconocido")
+ 
+    c1, c2 = st.columns(2)
+    rondas_selec8 = c1.multiselect("Ronda (vacio es todas)", rondas8, key="ronda8")
+    sel8 = c2.selectbox("Selección", ["Todas"] + sorted(selecciones8), key="sel8")
+
+    #Filtros para filtrar y poder observar si algun arbitro es más severo con alguna seleccion
+    # o en alguna fase
+    if rondas_selec8:
+        arb = arb[arb["ronda"].isin(rondas_selec8)]
+    if sel8 != "Todas":
+        arb = arb[(arb["seleccion_local"] == sel8) | (arb["seleccion_visitante"] == sel8)]
+ 
+    if arb.empty:
+        st.warning("No hay partidos con los filtros elegidos.")
+    else:
+        # Media del índice de cada árbitro, para ordenar el eje Y de menor a mayor severidad
+        media = arb.groupby("arbitro_partido")["indice"].mean().reset_index(name="media_indice").sort_values("media_indice")
+        orden_arbitros = media["arbitro_partido"].tolist()
+ 
+        fig8 = px.scatter(
+            arb,
+            x="indice",
+            y="arbitro_partido",
+            hover_name="nombre_partido",
+            hover_data={"ronda": True, "indice": ":.1f", "arbitro_partido": False},
+            category_orders={"arbitro_partido": orden_arbitros},
+            title="Índice de intervención arbitral por partido (rombos = media del árbitro)",
+            labels={"indice": "Índice de intervención arbitral", "arbitro_partido": "Árbitro", "ronda": "Ronda"}
+        )
+        fig8.update_traces(marker=dict(size=9, opacity=0.6))
+ 
+        # Se añade la media de cada árbitro como rombos rojos
+        fig_media = px.scatter(media, x="media_indice", y="arbitro_partido",
+                               hover_data={"media_indice": ":.2f"},
+                               labels={"media_indice": "Media del índice", "arbitro_partido": "Árbitro"})
+        fig_media.update_traces(marker=dict(size=14, symbol="diamond", color="red"), name="Media", showlegend=True)
+        fig8.add_traces(fig_media.data)
+ 
+        fig8.update_layout(height=max(500, 28 * len(orden_arbitros)))
+        st.plotly_chart(fig8, use_container_width=True)
