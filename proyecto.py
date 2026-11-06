@@ -506,7 +506,7 @@ with selec3:
 
 with selec4:
     st.subheader("Valor de mercado vs calificación media")
-    players = jugadores[jugadores["minutos_jugados"] >= 15].dropna(subset="partidos_jugados")
+    players = jugadores[jugadores["minutos_jugados"] >= 180].dropna(subset="partidos_jugados")
 
     c1, c2 ,c3 = st.columns(3)
     sel = c1.multiselect("Selección (vacio es todas)", sorted(players["seleccion_nacional"].unique()))
